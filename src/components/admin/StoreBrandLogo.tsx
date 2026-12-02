@@ -8,15 +8,21 @@ interface StoreBrandLogoProps {
 
 export function StoreBrandLogo({ className = "", compact = false }: StoreBrandLogoProps) {
   const [failed, setFailed] = useState(false);
-  const initial = STORE_CONFIG.name.trim().charAt(0).toUpperCase() || "L";
+  const storeName = String(STORE_CONFIG?.name ?? "").trim() || "Minha Loja";
+  const initial = storeName.charAt(0).toUpperCase() || "L";
 
   if (!failed) {
     return (
       <img
         src="/logo.png"
-        alt={STORE_CONFIG.name}
+        alt={storeName}
         onError={() => setFailed(true)}
-        className={className || (compact ? "h-11 sm:h-12 md:h-14 w-auto shrink-0 object-contain" : "h-20 sm:h-24 w-auto mx-auto object-contain")}
+        className={
+          className ||
+          (compact
+            ? "h-11 sm:h-12 md:h-14 w-auto shrink-0 object-contain"
+            : "h-20 sm:h-24 w-auto mx-auto object-contain")
+        }
       />
     );
   }
@@ -33,7 +39,7 @@ export function StoreBrandLogo({ className = "", compact = false }: StoreBrandLo
         {initial}
       </span>
       <span className={`font-display tracking-wide ${compact ? "text-xl truncate" : "text-2xl"}`}>
-        {STORE_CONFIG.name}
+        {storeName}
       </span>
     </div>
   );

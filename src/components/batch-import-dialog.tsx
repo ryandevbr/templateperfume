@@ -16,12 +16,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import {
-  NICHE_CATALOG_DEFAULTS,
   STORE_CONFIG,
   getMaterialLabel,
+  getNicheCatalogDefaults,
   getQuickSizesForNiche,
   isFashionNiche,
   isFootwearNiche,
+  isPerfumeryNiche,
+  resolveSafeNiche,
   supportsSizes,
   toggleQuickSize,
 } from "@/config/store.config";
@@ -29,9 +31,9 @@ import { money } from "@/data/admin-defaults";
 import type { Product } from "@/types";
 import {
   BATCH_RETRY_ROUNDS,
-  NICHE_FALLBACK_DEMO_PRICE,
   buildDemoPromoPricing,
   formatRetryCountdownMessage,
+  getFallbackDemoPrice,
   toCommercialPrice,
   type RetryCountdownState,
 } from "@/lib/batch-retry";
@@ -94,15 +96,18 @@ async function waitInterruptible(ms: number, shouldStop: () => boolean): Promise
 }
 
 function fallbackProductName(filename: string): string {
-  const withoutExt = filename.replace(/\.[^.]+$/, "").trim();
+  const withoutExt = String(filename ?? "").replace(/\.[^.]+$/, "").trim();
   const cleaned = withoutExt.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const storeName = String(STORE_CONFIG?.name ?? "Loja").trim() || "Loja";
   return (
     cleaned ||
-    (isFashionNiche()
-      ? `Peça ${STORE_CONFIG.name}`
-      : isFootwearNiche()
-        ? `Calçado ${STORE_CONFIG.name}`
-        : `Acessório ${STORE_CONFIG.name}`)
+    (isPerfumeryNiche()
+      ? `Perfume ${storeName}`
+      : isFashionNiche()
+        ? `Peça ${storeName}`
+        : isFootwearNiche()
+          ? `Calçado ${storeName}`
+          : `Acessório ${storeName}`)
   );
 }
 
@@ -141,14 +146,18 @@ export function BatchImportDialog({
 
   const aiPricingActive = demoPricingEnabled && useAiPricing;
   const simulatePromoActive = demoPricingEnabled && simulatePromo;
-  const showSizes = supportsSizes();
-  const availableQuickSizes = getQuickSizesForNiche();
-  const nicheDefaults = NICHE_CATALOG_DEFAULTS[STORE_CONFIG.niche];
+  const safeNiche = resolveSafeNiche(STORE_CONFIG?.niche);
+  const showSizes = supportsSizes(safeNiche);
+  const rawQuickSizes = getQuickSizesForNiche(safeNiche);
+  const availableQuickSizes = Array.isArray(rawQuickSizes) ? rawQuickSizes : [];
+  const nicheDefaults = getNicheCatalogDefaults(safeNiche);
+  const safeCategoryNames = Array.isArray(categoryNames) ? categoryNames : [];
+  const safeMaterialNames = Array.isArray(materialNames) ? materialNames : [];
   const effectiveCategoryNames =
-    categoryNames.length > 0 ? categoryNames : [...nicheDefaults.categories];
+    safeCategoryNames.length > 0 ? safeCategoryNames : [...(nicheDefaults.categories ?? [])];
   const effectiveMaterialNames =
-    materialNames.length > 0 ? materialNames : [...nicheDefaults.materials];
-  const materialLabel = getMaterialLabel();
+    safeMaterialNames.length > 0 ? safeMaterialNames : [...(nicheDefaults.materials ?? [])];
+  const materialLabel = getMaterialLabel(safeNiche);
 
   const itemsRef = useRef<BatchItem[]>([]);
   const objectUrlsRef = useRef<Set<string>>(new Set());
@@ -420,7 +429,7 @@ export function BatchImportDialog({
             file: currentItem.file,
             availableCategories: effectiveCategoryNames,
             availableMaterials: effectiveMaterialNames,
-            niche: STORE_CONFIG.niche,
+            niche: safeNiche,
             estimatePrice: aiPricingActive,
           });
 
@@ -435,10 +444,10 @@ export function BatchImportDialog({
             matchCatalogOption(analysis.material, effectiveMaterialNames) ||
             defaultMaterial;
           const resolvedName =
-            analysis.name.trim() || fallbackProductName(currentItem.originalName);
+            String(analysis.name ?? "").trim() || fallbackProductName(currentItem.originalName);
           const characteristics = (Array.isArray(analysis.characteristics) ? analysis.characteristics : []).map((row) => ({
-            attribute: row.label,
-            value: row.value,
+            attribute: String(row?.label ?? ""),
+            value: String(row?.value ?? ""),
           }));
 
           const resolvedPrice = aiPricingActive
@@ -448,7 +457,7 @@ export function BatchImportDialog({
               ? toCommercialPrice(analysis.estimatedPrice)
               : hasValidPrice
                 ? toCommercialPrice(parsedPrice)
-                : NICHE_FALLBACK_DEMO_PRICE[STORE_CONFIG.niche]
+                : getFallbackDemoPrice(safeNiche)
             : parsedPrice;
 
           const batchIndex = itemsRef.current.findIndex((item) => item.id === itemId);

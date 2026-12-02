@@ -118,13 +118,22 @@ export function BulkPromoPanel({
   const [isApplying, setIsApplying] = useState(false);
   const [isEnding, setIsEnding] = useState(false);
 
+  const safeProducts = useMemo(
+    () => (Array.isArray(products) ? products.filter(Boolean) : []),
+    [products],
+  );
+  const safeCategories = useMemo(
+    () => (Array.isArray(categories) ? categories : []),
+    [categories],
+  );
+
   const availableCategories = useMemo(
     () =>
       mergeOptionValues(
-        categories,
-        products.map((p) => p.category),
+        safeCategories,
+        safeProducts.map((p) => p.category ?? ""),
       ),
-    [categories, products],
+    [safeCategories, safeProducts],
   );
 
   const parsedDiscount = Number(discountInput.replace(",", "."));
@@ -142,18 +151,18 @@ export function BulkPromoPanel({
   const eligibleItems = useMemo(
     () =>
       computeEligiblePromoItems(
-        products,
+        safeProducts,
         effectiveDiscount,
         selectedCategory,
         maxPriceValue,
         roundTo90,
       ),
-    [products, effectiveDiscount, selectedCategory, maxPriceValue, roundTo90],
+    [safeProducts, effectiveDiscount, selectedCategory, maxPriceValue, roundTo90],
   );
 
   const activePromoProducts = useMemo(
-    () => products.filter((p) => isProductOnPromo(p)),
-    [products],
+    () => safeProducts.filter((p) => isProductOnPromo(p)),
+    [safeProducts],
   );
 
   const firstExample = eligibleItems[0] ?? null;
@@ -428,7 +437,7 @@ export function BulkPromoPanel({
             <p className="text-foreground">
               Esta regra vai atingir{" "}
               <strong className="text-primary">
-                {eligibleItems.length} de {products.length} produtos
+                {eligibleItems.length} de {safeProducts.length} produtos
               </strong>
               {!isDiscountValid && (
                 <span className="ml-2 text-destructive">

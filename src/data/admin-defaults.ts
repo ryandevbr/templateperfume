@@ -28,7 +28,11 @@ export const emptyStoreData: StoreData = {
   products: [],
   coupons: [],
   banners: [],
-  announcement: { active: false, text: "", link: "#vitrine" },
+  announcement: {
+    active: Boolean(getDefaultAnnouncement()),
+    text: getDefaultAnnouncement(),
+    link: "#vitrine",
+  },
   has_settings_row: false,
   promotion: { ...defaultPromotion },
   enable_rental: getStoreEnableRental(),
@@ -124,5 +128,9 @@ export const initialAdminStoreData: StoreData = {
 export const money = (n: number) =>
   (Number.isFinite(n) ? n : 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-export const priceOf = (p: AdminProduct) =>
-  p.is_on_sale && Number(p.sale_price) > 0 ? Number(p.sale_price) : Number(p.price ?? 0);
+export const priceOf = (p: AdminProduct | null | undefined) => {
+  if (!p) return 0;
+  return p.is_on_sale && Number(p.sale_price) > 0
+    ? Number(p.sale_price)
+    : Number(p.price ?? 0) || 0;
+};

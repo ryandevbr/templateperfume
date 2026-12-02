@@ -2,7 +2,10 @@ import defaultHeroEditorial from "@/assets/perfume-editorial.jpg";
 
 export type StoreNiche =
   | "perfumaria"
+  | "perfumes"
+  | "fragrancias"
   | "cosmeticos"
+  | "beleza"
   | "moda"
   | "calcados"
   | "acessorios"
@@ -97,7 +100,8 @@ export const STORE_CONFIG = {
 
 export const storeConfig = STORE_CONFIG;
 
-const safeConfig = (): Partial<StoreConfig> => STORE_CONFIG as Partial<StoreConfig>;
+const safeConfig = (): Partial<StoreConfig> =>
+  (STORE_CONFIG && typeof STORE_CONFIG === "object" ? STORE_CONFIG : {}) as Partial<StoreConfig>;
 
 export const ACTIVE_STORE_SLUG =
   String((import.meta.env.VITE_STORE_SLUG ?? "").trim() || safeConfig().slug || "maison-ambar")
@@ -182,40 +186,47 @@ export interface NicheCatalogDefaults {
   materials: readonly string[];
 }
 
+const PERFUMERY_CATALOG_DEFAULTS: NicheCatalogDefaults = {
+  categories: [
+    "Masculino",
+    "Feminino",
+    "Compartilhável",
+    "Perfumes Árabes",
+    "Importados",
+    "Contratipos",
+    "Decants",
+    "Kits & Presentes",
+  ],
+  materials: [
+    "Oriental • Amadeirado",
+    "Aromático • Amadeirado",
+    "Cítrico • Amadeirado",
+    "Floral • Oriental",
+    "Floral • Frutado",
+    "Doce • Gourmand",
+    "Doce • Amadeirado",
+    "Fresco • Cítrico",
+  ],
+};
+
+const COSMETICS_CATALOG_DEFAULTS: NicheCatalogDefaults = {
+  categories: [
+    "Perfumaria",
+    "Hidratantes & Body Splash",
+    "Cuidados Faciais",
+    "Cuidados Corporais",
+    "Maquiagem",
+    "Kits & Presentes",
+  ],
+  materials: ["Floral", "Adocicado", "Cítrico", "Amadeirado", "Suave", "Vegano"],
+};
+
 export const NICHE_CATALOG_DEFAULTS: Record<StoreNiche, NicheCatalogDefaults> = {
-  perfumaria: {
-    categories: [
-      "Masculino",
-      "Feminino",
-      "Compartilhável",
-      "Perfumes Árabes",
-      "Importados",
-      "Contratipos",
-      "Decants",
-      "Kits & Presentes",
-    ],
-    materials: [
-      "Oriental • Amadeirado",
-      "Aromático • Amadeirado",
-      "Cítrico • Amadeirado",
-      "Floral • Oriental",
-      "Floral • Frutado",
-      "Doce • Gourmand",
-      "Doce • Amadeirado",
-      "Fresco • Cítrico",
-    ],
-  },
-  cosmeticos: {
-    categories: [
-      "Perfumaria",
-      "Hidratantes & Body Splash",
-      "Cuidados Faciais",
-      "Cuidados Corporais",
-      "Maquiagem",
-      "Kits & Presentes",
-    ],
-    materials: ["Floral", "Adocicado", "Cítrico", "Amadeirado", "Suave", "Vegano"],
-  },
+  perfumaria: PERFUMERY_CATALOG_DEFAULTS,
+  perfumes: PERFUMERY_CATALOG_DEFAULTS,
+  fragrancias: PERFUMERY_CATALOG_DEFAULTS,
+  cosmeticos: COSMETICS_CATALOG_DEFAULTS,
+  beleza: COSMETICS_CATALOG_DEFAULTS,
   acessorios: {
     categories: ["Anéis", "Colares", "Brincos", "Pulseiras", "Tornozeleiras", "Conjuntos"],
     materials: ["Prata 925", "Semijoia", "Folheado", "Aço Inox", "Bijuteria Fina"],
@@ -277,7 +288,10 @@ export const NICHE_CATALOG_DEFAULTS: Record<StoreNiche, NicheCatalogDefaults> = 
 
 export const NICHE_DEFAULT_CATEGORIES: Record<StoreNiche, readonly string[]> = {
   perfumaria: NICHE_CATALOG_DEFAULTS.perfumaria.categories,
+  perfumes: NICHE_CATALOG_DEFAULTS.perfumes.categories,
+  fragrancias: NICHE_CATALOG_DEFAULTS.fragrancias.categories,
   cosmeticos: NICHE_CATALOG_DEFAULTS.cosmeticos.categories,
+  beleza: NICHE_CATALOG_DEFAULTS.beleza.categories,
   acessorios: NICHE_CATALOG_DEFAULTS.acessorios.categories,
   semijoias: NICHE_CATALOG_DEFAULTS.semijoias.categories,
   moda: NICHE_CATALOG_DEFAULTS.moda.categories,
@@ -287,7 +301,10 @@ export const NICHE_DEFAULT_CATEGORIES: Record<StoreNiche, readonly string[]> = {
 
 export const NICHE_DEFAULT_MATERIALS: Record<StoreNiche, readonly string[]> = {
   perfumaria: NICHE_CATALOG_DEFAULTS.perfumaria.materials,
+  perfumes: NICHE_CATALOG_DEFAULTS.perfumes.materials,
+  fragrancias: NICHE_CATALOG_DEFAULTS.fragrancias.materials,
   cosmeticos: NICHE_CATALOG_DEFAULTS.cosmeticos.materials,
+  beleza: NICHE_CATALOG_DEFAULTS.beleza.materials,
   acessorios: NICHE_CATALOG_DEFAULTS.acessorios.materials,
   semijoias: NICHE_CATALOG_DEFAULTS.semijoias.materials,
   moda: NICHE_CATALOG_DEFAULTS.moda.materials,
@@ -295,64 +312,107 @@ export const NICHE_DEFAULT_MATERIALS: Record<StoreNiche, readonly string[]> = {
   outros: NICHE_CATALOG_DEFAULTS.outros.materials,
 };
 
-export function resolveSafeNiche(niche: unknown = STORE_CONFIG.niche): StoreNiche {
-  if (typeof niche === "string" && niche in NICHE_CATALOG_DEFAULTS) {
-    return niche as StoreNiche;
+export function resolveSafeNiche(niche: unknown = safeConfig().niche): StoreNiche {
+  const raw = String(niche ?? "")
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+  if (raw && raw in NICHE_CATALOG_DEFAULTS) {
+    return raw as StoreNiche;
+  }
+  if (raw.includes("perfum") || raw.includes("fragranc") || raw.includes("aroma")) {
+    return "perfumaria";
+  }
+  if (raw.includes("cosmetic") || raw.includes("beleza") || raw.includes("maqui")) {
+    return "cosmeticos";
+  }
+  if (raw.includes("calcad") || raw.includes("sapat") || raw.includes("tenis")) {
+    return "calcados";
+  }
+  if (raw.includes("joia")) {
+    return "semijoias";
+  }
+  if (raw.includes("acessor")) {
+    return "acessorios";
+  }
+  if (raw.includes("moda") || raw.includes("roupa") || raw.includes("vest")) {
+    return "moda";
   }
   return "perfumaria";
 }
 
-export function isPerfumeryNiche(niche: StoreNiche = STORE_CONFIG.niche): boolean {
+export function getNicheCatalogDefaults(niche: unknown = safeConfig().niche): NicheCatalogDefaults {
   const resolved = resolveSafeNiche(niche);
-  return resolved === "perfumaria" || resolved === "cosmeticos";
+  return NICHE_CATALOG_DEFAULTS[resolved] ?? PERFUMERY_CATALOG_DEFAULTS;
 }
 
-export function isFashionNiche(niche: StoreNiche = STORE_CONFIG.niche): boolean {
+export function isPerfumeryNiche(niche: unknown = safeConfig().niche): boolean {
+  const resolved = resolveSafeNiche(niche);
+  return (
+    resolved === "perfumaria" ||
+    resolved === "perfumes" ||
+    resolved === "fragrancias" ||
+    resolved === "cosmeticos" ||
+    resolved === "beleza"
+  );
+}
+
+export function isFashionNiche(niche: unknown = safeConfig().niche): boolean {
   return resolveSafeNiche(niche) === "moda";
 }
 
-export function isFootwearNiche(niche: StoreNiche = STORE_CONFIG.niche): boolean {
+export function isFootwearNiche(niche: unknown = safeConfig().niche): boolean {
   return resolveSafeNiche(niche) === "calcados";
 }
 
-export function supportsSizes(niche: StoreNiche = STORE_CONFIG.niche): boolean {
+export function supportsSizes(niche: unknown = safeConfig().niche): boolean {
   const resolved = resolveSafeNiche(niche);
-  return resolved === "perfumaria" || resolved === "moda" || resolved === "calcados";
+  return (
+    resolved === "perfumaria" ||
+    resolved === "perfumes" ||
+    resolved === "fragrancias" ||
+    resolved === "moda" ||
+    resolved === "calcados"
+  );
 }
 
-export function getQuickSizesForNiche(niche: StoreNiche = STORE_CONFIG.niche): readonly string[] {
+export function getQuickSizesForNiche(niche: unknown = safeConfig().niche): readonly string[] {
   const resolved = resolveSafeNiche(niche);
-  if (resolved === "perfumaria") return PERFUMERY_SIZES;
+  if (resolved === "perfumaria" || resolved === "perfumes" || resolved === "fragrancias") {
+    return PERFUMERY_SIZES;
+  }
   if (resolved === "calcados") return SHOE_SIZES;
   return QUICK_SIZES;
 }
 
-export function getNicheDisplayName(niche: StoreNiche = STORE_CONFIG.niche): string {
+export function getNicheDisplayName(niche: unknown = safeConfig().niche): string {
   const resolved = resolveSafeNiche(niche);
-  if (resolved === "perfumaria") return "Perfumaria Selecionada";
-  if (resolved === "cosmeticos") return "Perfumaria & Cosméticos";
+  if (resolved === "perfumaria" || resolved === "perfumes" || resolved === "fragrancias") {
+    return "Perfumaria Selecionada";
+  }
+  if (resolved === "cosmeticos" || resolved === "beleza") return "Perfumaria & Cosméticos";
   if (resolved === "moda") return "Moda Feminina";
   if (resolved === "calcados") return "Calçados";
   if (resolved === "acessorios" || resolved === "semijoias") return "Acessórios";
   return "Catálogo Selecionado";
 }
 
-export function getMaterialLabel(niche: StoreNiche = STORE_CONFIG.niche): string {
-  const resolved = resolveSafeNiche(niche);
-  if (resolved === "perfumaria" || resolved === "cosmeticos") return "Família Olfativa";
-  if (resolved === "moda") return "Tecido";
+export function getMaterialLabel(niche: unknown = safeConfig().niche): string {
+  if (isPerfumeryNiche(niche)) return "Família Olfativa";
+  if (resolveSafeNiche(niche) === "moda") return "Tecido";
   return "Material";
 }
 
-export function getMaterialLabelPlural(niche: StoreNiche = STORE_CONFIG.niche): string {
-  const resolved = resolveSafeNiche(niche);
-  if (resolved === "perfumaria" || resolved === "cosmeticos") return "Famílias Olfativas";
-  if (resolved === "moda") return "Tecidos";
+export function getMaterialLabelPlural(niche: unknown = safeConfig().niche): string {
+  if (isPerfumeryNiche(niche)) return "Famílias Olfativas";
+  if (resolveSafeNiche(niche) === "moda") return "Tecidos";
   return "Materiais";
 }
 
-export function getDefaultBannerAlt(storeName: string = STORE_CONFIG.name): string {
-  return `Banner ${storeName}`;
+export function getDefaultBannerAlt(storeName: string = String(safeConfig().name ?? "Loja")): string {
+  return `Banner ${storeName || "Loja"}`;
 }
 
 export function toggleQuickSize(
@@ -389,7 +449,7 @@ export function getWhatsappUrl(
 
 export function hasActivePhysicalStore(config?: Partial<StoreConfig>): boolean {
   const target = config ?? safeConfig();
-  return Boolean(target.physicalStore?.active);
+  return Boolean(target?.physicalStore?.active);
 }
 
 export function getPhysicalStoreMapsUrl(store?: PhysicalStoreConfig): string {

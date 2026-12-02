@@ -1,4 +1,4 @@
-import type { StoreNiche } from "@/config/store.config";
+import { resolveSafeNiche, type StoreNiche } from "@/config/store.config";
 
 export interface RetryCountdownState {
   nextAttempt: 2 | 3;
@@ -22,13 +22,21 @@ export const BATCH_RETRY_ROUNDS: readonly BatchRetryRoundConfig[] = [
 
 export const NICHE_FALLBACK_DEMO_PRICE: Record<StoreNiche, number> = {
   perfumaria: 199.9,
+  perfumes: 199.9,
+  fragrancias: 199.9,
   cosmeticos: 99.9,
+  beleza: 99.9,
   acessorios: 69.9,
   semijoias: 69.9,
   moda: 129.9,
   calcados: 149.9,
   outros: 99.9,
 };
+
+export function getFallbackDemoPrice(niche: unknown): number {
+  const resolved = resolveSafeNiche(niche);
+  return NICHE_FALLBACK_DEMO_PRICE[resolved] ?? 199.9;
+}
 
 export function formatRetryCountdownMessage(countdown: RetryCountdownState): string {
   if (countdown.nextAttempt === 2) {

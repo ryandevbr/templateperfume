@@ -31,18 +31,27 @@ export function CatalogPdfModal({
   const [includeSoldOut, setIncludeSoldOut] = useState(false);
   const [generatingMode, setGeneratingMode] = useState<"download" | "share" | null>(null);
 
+  const safeProducts = useMemo(
+    () => (Array.isArray(products) ? products.filter(Boolean) : []),
+    [products],
+  );
+  const safeCategories = useMemo(
+    () => (Array.isArray(categories) ? categories : []),
+    [categories],
+  );
+
   const availableCategories = useMemo(
     () =>
       mergeOptionValues(
-        categories,
-        products.map((p) => p.category),
+        safeCategories,
+        safeProducts.map((p) => p.category ?? ""),
       ),
-    [categories, products],
+    [safeCategories, safeProducts],
   );
 
   const filteredProducts = useMemo(
-    () => filterCatalogProducts(products, selectedCategory, includeSoldOut),
-    [products, selectedCategory, includeSoldOut],
+    () => filterCatalogProducts(safeProducts, selectedCategory, includeSoldOut),
+    [safeProducts, selectedCategory, includeSoldOut],
   );
 
   const isBusy = generatingMode !== null;

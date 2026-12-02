@@ -3,6 +3,8 @@ import {
   ACTIVE_STORE_SLUG,
   NICHE_CATALOG_DEFAULTS,
   STORE_CONFIG,
+  getNicheCatalogDefaults,
+  isPerfumeryNiche,
   resolveSafeNiche,
   type StoreNiche,
 } from "@/config/store.config";
@@ -468,7 +470,7 @@ function sanitizeOptionsForNiche(
   niche: StoreNiche,
   kind: "categories" | "materials",
 ): string[] {
-  const defaults = [...NICHE_CATALOG_DEFAULTS[niche][kind]];
+  const defaults = [...getNicheCatalogDefaults(niche)[kind]];
   const cleaned = sanitizeOptionList(input, []);
   if (cleaned.length === 0) return defaults;
 
@@ -492,12 +494,14 @@ function sanitizeOptionsForNiche(
 }
 
 function resolveNiche(raw: unknown): StoreNiche {
-  if (typeof raw === "string" && raw in NICHE_CATALOG_DEFAULTS) return raw as StoreNiche;
-  return resolveSafeNiche(STORE_CONFIG.niche);
+  if (raw !== undefined && raw !== null && String(raw).trim() !== "") {
+    return resolveSafeNiche(raw);
+  }
+  return resolveSafeNiche(STORE_CONFIG?.niche);
 }
 
 function buildPriceGuidance(niche: StoreNiche): string {
-  if (niche === "perfumaria" || niche === "cosmeticos") {
+  if (isPerfumeryNiche(niche)) {
     return "Estime também o campo numérico 'estimatedPrice' com um preço de varejo realista para o mercado brasileiro de perfumaria, sempre terminado em .90: contratipos/body splash entre 89.90 e 189.90; perfumes árabes entre 199.90 e 389.90; importados/nicho entre 449.90 e 1299.90.";
   }
   if (niche === "moda") {
@@ -520,7 +524,7 @@ function buildSystemPrompt(
     ? '  "estimatedPrice": 129.90 // number — preço de varejo realista para o mercado brasileiro, sempre terminado em .90'
     : "";
 
-  if (niche === "perfumaria" || niche === "cosmeticos") {
+  if (isPerfumeryNiche(niche)) {
     return [
       `Você é especialista em perfumaria fina, famílias olfativas e copywriting da boutique brasileira '${STORE_CONFIG.name}'.`,
       "Analise cuidadosamente a foto do perfume ou cosmético e responda EXCLUSIVAMENTE com um objeto JSON válido em português do Brasil (pt-BR), sem markdown, sem comentários e sem texto extra.",
@@ -827,7 +831,7 @@ async function callOpenAiCompatibleVision(params: {
   }
 
   const userInstruction =
-    params.niche === "perfumaria" || params.niche === "cosmeticos"
+    isPerfumeryNiche(params.niche)
       ? "Analise este frasco de perfume/cosmético e retorne apenas o JSON preenchido."
       : params.niche === "moda"
       ? "Analise esta peça de vestuário feminino e retorne apenas o JSON preenchido."

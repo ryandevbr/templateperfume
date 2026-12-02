@@ -50,19 +50,22 @@ import {
 } from "@/services/storageService";
 import {
   ACTIVE_STORE_SLUG,
-  NICHE_CATALOG_DEFAULTS,
   STORE_CONFIG,
+  getDefaultAnnouncement,
   getDefaultBannerAlt,
   getMaterialLabel,
   getMaterialLabelPlural,
+  getNicheCatalogDefaults,
   getNicheDisplayName,
   getQuickSizesForNiche,
   isFashionNiche,
   isFootwearNiche,
+  isPerfumeryNiche,
+  resolveSafeNiche,
   supportsSizes,
   toggleQuickSize,
 } from "@/config/store.config";
-import { money, priceOf } from "@/data/admin-defaults";
+import { defaultPromotion, money, priceOf } from "@/data/admin-defaults";
 import type {
   AdminProfile,
   Banner,
@@ -75,8 +78,96 @@ import type {
 import { normalizeCode } from "@/services/couponService";
 
 function ensureOptionPresent(options: string[], current: string | undefined): string[] {
-  if (!current) return options;
-  return options.includes(current) ? options : [...options, current];
+  const safeOptions = Array.isArray(options) ? options : [];
+  if (!current) return safeOptions;
+  return safeOptions.includes(current) ? safeOptions : [...safeOptions, current];
+}
+
+function normalizeAdminProduct(raw: Partial<Product> | null | undefined, index: number): Product {
+  const p = raw && typeof raw === "object" ? raw : {};
+  const imageUrl = typeof p.image_url === "string" ? p.image_url : "";
+  const images =
+    Array.isArray(p.images) && p.images.length > 0
+      ? p.images.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+      : imageUrl
+        ? [imageUrl]
+        : [];
+  const sizes = Array.isArray(p.sizes)
+    ? p.sizes.filter((item): item is string => typeof item === "string" && item.trim() !== "")
+    : [];
+  const characteristics = Array.isArray(p.characteristics)
+    ? p.characteristics
+        .filter((item) => Boolean(item && typeof item === "object"))
+        .map((item) => {
+          const row = item as { attribute?: unknown; value?: unknown };
+          return {
+            attribute: typeof row.attribute === "string" ? row.attribute : "",
+            value: typeof row.value === "string" ? row.value : "",
+          };
+        })
+    : [];
+  const parsedPrice = Number(p.price ?? 0);
+  const parsedSalePrice = Number(p.sale_price ?? 0);
+  const parsedRentalPrice =
+    p.rental_price != null && Number.isFinite(Number(p.rental_price)) && Number(p.rental_price) > 0
+      ? Number(p.rental_price)
+      : null;
+
+  return {
+    id: typeof p.id === "string" && p.id ? p.id : `product-${index}`,
+    name: typeof p.name === "string" ? p.name : "",
+    sku: typeof p.sku === "string" ? p.sku : "",
+    category: typeof p.category === "string" ? p.category : "",
+    material: typeof p.material === "string" ? p.material : "",
+    price: Number.isFinite(parsedPrice) ? parsedPrice : 0,
+    sale_price: Number.isFinite(parsedSalePrice) ? parsedSalePrice : 0,
+    is_on_sale: Boolean(p.is_on_sale),
+    sale_label: typeof p.sale_label === "string" ? p.sale_label : "",
+    listing_type: p.listing_type === "rental" || p.listing_type === "both" ? p.listing_type : "sale",
+    rental_price: parsedRentalPrice,
+    rental_period: typeof p.rental_period === "string" ? p.rental_period : null,
+    image_url: imageUrl || images[0] || "",
+    images,
+    description: typeof p.description === "string" ? p.description : "",
+    active: p.active !== false,
+    featured: Boolean(p.featured),
+    in_stock: p.in_stock !== false,
+    ...(typeof p.sold_out === "boolean" ? { sold_out: p.sold_out } : {}),
+    ...(typeof p.soldOut === "boolean" ? { soldOut: p.soldOut } : {}),
+    characteristics,
+    sizes,
+  };
+}
+
+function normalizeAdminBanner(
+  raw: Partial<Banner> | null | undefined,
+  index: number,
+  fallbackAlt: string,
+): Banner {
+  const b = raw && typeof raw === "object" ? raw : {};
+  return {
+    id: typeof b.id === "string" && b.id ? b.id : `banner-${index}`,
+    image_url: typeof b.image_url === "string" ? b.image_url : "",
+    mobile_image_url: typeof b.mobile_image_url === "string" ? b.mobile_image_url : null,
+    alt: typeof b.alt === "string" && b.alt.trim() ? b.alt : fallbackAlt,
+    active: Boolean(b.active),
+    filter: typeof b.filter === "string" ? b.filter : "",
+    display_order: typeof b.display_order === "number" ? b.display_order : index,
+  };
+}
+
+function normalizeAdminCoupon(raw: Partial<Coupon> | null | undefined, index: number): Coupon {
+  const c = raw && typeof raw === "object" ? raw : {};
+  return {
+    id: typeof c.id === "string" && c.id ? c.id : `coupon-${index}`,
+    code: typeof c.code === "string" ? c.code : "",
+    type: c.type === "fixed" ? "fixed" : "percent",
+    value: Number(c.value ?? 0) || 0,
+    min_order_value: Number(c.min_order_value ?? 0) || 0,
+    expires_at: typeof c.expires_at === "string" ? c.expires_at : "",
+    active: Boolean(c.active),
+    allow_on_sale: Boolean(c.allow_on_sale),
+  };
 }
 
 export function AdminPanel() {
@@ -149,29 +240,96 @@ export function AdminPanel() {
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [isBulkProcessing, setIsBulkProcessing] = useState(false);
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
-  const [announcementDraft, setAnnouncementDraft] = useState<StoreAnnouncement>(data.announcement);
-  const [promoDraft, setPromoDraft] = useState<StorePromotion>(data.promotion);
-  const [profileDraft, setProfileDraft] = useState<AdminProfile>(data.profile);
+  const defaultBannerAlt = getDefaultBannerAlt();
+  const safeStoreName = String(STORE_CONFIG?.name ?? "").trim() || "Minha Loja";
+  const safeStoreSlug = String(STORE_CONFIG?.slug ?? ACTIVE_STORE_SLUG).trim() || ACTIVE_STORE_SLUG;
+  const safeNiche = resolveSafeNiche(STORE_CONFIG?.niche);
+  const isPerfumaria = isPerfumeryNiche(safeNiche);
+  const isModa = isFashionNiche(safeNiche);
+  const isCalcados = isFootwearNiche(safeNiche);
+  const showSizes = supportsSizes(safeNiche);
+  const rawQuickSizes = getQuickSizesForNiche(safeNiche);
+  const availableQuickSizes = Array.isArray(rawQuickSizes) ? rawQuickSizes : [];
+  const nicheDefaults = getNicheCatalogDefaults(safeNiche);
+
+  const safeProducts = useMemo(
+    () =>
+      (Array.isArray(data?.products) ? data.products : [])
+        .filter(Boolean)
+        .map((item, idx) => normalizeAdminProduct(item, idx)),
+    [data?.products],
+  );
+  const safeBanners = useMemo(
+    () =>
+      (Array.isArray(data?.banners) ? data.banners : [])
+        .filter(Boolean)
+        .map((item, idx) => normalizeAdminBanner(item, idx, defaultBannerAlt)),
+    [data?.banners, defaultBannerAlt],
+  );
+  const safeCoupons = useMemo(
+    () =>
+      (Array.isArray(data?.coupons) ? data.coupons : [])
+        .filter(Boolean)
+        .map((item, idx) => normalizeAdminCoupon(item, idx)),
+    [data?.coupons],
+  );
+  const safeCategoryOptions = useMemo(
+    () => (Array.isArray(categoryOptions) ? categoryOptions : []),
+    [categoryOptions],
+  );
+  const safeMaterialOptions = useMemo(
+    () => (Array.isArray(materialOptions) ? materialOptions : []),
+    [materialOptions],
+  );
+  const safeCategoryNames = Array.isArray(categoryNames) ? categoryNames : [];
+  const safeMaterialNames = Array.isArray(materialNames) ? materialNames : [];
+
+  const safeAnnouncement = useMemo<StoreAnnouncement>(
+    () => ({
+      active: Boolean(data?.announcement?.active ?? Boolean(getDefaultAnnouncement())),
+      text: String(data?.announcement?.text ?? getDefaultAnnouncement()),
+      link: String(data?.announcement?.link ?? "#vitrine"),
+    }),
+    [data?.announcement],
+  );
+  const safePromotion = useMemo<StorePromotion>(
+    () => ({
+      promo_active: Boolean(data?.promotion?.promo_active),
+      promo_badge: String(data?.promotion?.promo_badge ?? defaultPromotion.promo_badge),
+      promo_title: String(data?.promotion?.promo_title ?? ""),
+      promo_description: String(data?.promotion?.promo_description ?? ""),
+      promo_highlight: String(data?.promotion?.promo_highlight ?? ""),
+      promo_cta_label: String(data?.promotion?.promo_cta_label ?? ""),
+      promo_cta_type: data?.promotion?.promo_cta_type === "whatsapp" ? "whatsapp" : "vitrine",
+    }),
+    [data?.promotion],
+  );
+  const safeProfile = useMemo<AdminProfile>(
+    () => ({
+      name: String(data?.profile?.name ?? "").trim() || "Administradora",
+      email: String(data?.profile?.email ?? ""),
+      avatar: String(data?.profile?.avatar ?? ""),
+    }),
+    [data?.profile],
+  );
+
+  const [announcementDraft, setAnnouncementDraft] = useState<StoreAnnouncement>(safeAnnouncement);
+  const [promoDraft, setPromoDraft] = useState<StorePromotion>(safePromotion);
+  const [profileDraft, setProfileDraft] = useState<AdminProfile>(safeProfile);
   const pendingUploadsRef = useRef<string[]>([]);
   const lastProductFileRef = useRef<File | null>(null);
   const productModalSessionRef = useRef(0);
   const productGalleryInputRef = useRef<HTMLInputElement | null>(null);
   const productCameraInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isModa = isFashionNiche();
-  const isCalcados = isFootwearNiche();
-  const showSizes = supportsSizes();
-  const availableQuickSizes = getQuickSizesForNiche();
-  const nicheDefaults = NICHE_CATALOG_DEFAULTS[STORE_CONFIG.niche];
   const effectiveCategoryNames =
-    categoryNames.length > 0 ? categoryNames : [...nicheDefaults.categories];
+    safeCategoryNames.length > 0 ? safeCategoryNames : [...(nicheDefaults.categories ?? [])];
   const effectiveMaterialNames =
-    materialNames.length > 0 ? materialNames : [...nicheDefaults.materials];
-  const materialLabel = getMaterialLabel();
+    safeMaterialNames.length > 0 ? safeMaterialNames : [...(nicheDefaults.materials ?? [])];
+  const materialLabel = getMaterialLabel(safeNiche);
   const materialLabelLower = materialLabel.toLowerCase();
-  const materialLabelPlural = getMaterialLabelPlural();
+  const materialLabelPlural = getMaterialLabelPlural(safeNiche);
   const materialLabelPluralLower = materialLabelPlural.toLowerCase();
-  const defaultBannerAlt = getDefaultBannerAlt();
 
   const cleanupPendingUploads = (keepUrl?: string) => {
     const toDelete = pendingUploadsRef.current.filter((url) => url && url !== keepUrl);
@@ -182,16 +340,16 @@ export function AdminPanel() {
   };
 
   useEffect(() => {
-    setAnnouncementDraft(data.announcement);
-  }, [data.announcement]);
+    setAnnouncementDraft(safeAnnouncement);
+  }, [safeAnnouncement]);
 
   useEffect(() => {
-    setPromoDraft(data.promotion);
-  }, [data.promotion]);
+    setPromoDraft(safePromotion);
+  }, [safePromotion]);
 
   useEffect(() => {
-    setProfileDraft(data.profile);
-  }, [data.profile]);
+    setProfileDraft(safeProfile);
+  }, [safeProfile]);
 
   // Limpa seleções ao sair da aba Produtos
   useEffect(() => {
@@ -203,18 +361,18 @@ export function AdminPanel() {
 
   // Remove automaticamente IDs inexistentes da seleção (evita seleções fantasmas)
   useEffect(() => {
-    const existingIds = new Set(data.products.map((p) => p.id));
+    const existingIds = new Set(safeProducts.map((p) => p.id));
     setSelectedProductIds((prev) => {
       if (prev.length === 0) return prev;
       const valid = prev.filter((id) => existingIds.has(id));
       return valid.length === prev.length ? prev : valid;
     });
-  }, [data.products]);
+  }, [safeProducts]);
 
   const categoryBreakdown = useMemo(() => {
     const counts = new Map<string, { total: number; active: number; onSale: number }>();
-    for (const p of data.products) {
-      const key = p.category.trim() || "Sem categoria";
+    for (const p of safeProducts) {
+      const key = (p.category ?? "").trim() || "Sem categoria";
       const prev = counts.get(key) ?? { total: 0, active: 0, onSale: 0 };
       prev.total += 1;
       if (p.active) prev.active += 1;
@@ -222,7 +380,7 @@ export function AdminPanel() {
       counts.set(key, prev);
     }
     return [...counts.entries()].sort((a, b) => b[1].total - a[1].total);
-  }, [data.products]);
+  }, [safeProducts]);
 
   const handleSaveProduct = async () => {
     if (!edit) return;
@@ -385,7 +543,7 @@ export function AdminPanel() {
         imageUrl: urlToUse,
         availableCategories,
         availableMaterials,
-        niche: STORE_CONFIG.niche,
+        niche: safeNiche,
       });
 
       if (sessionId !== productModalSessionRef.current) return;
@@ -409,31 +567,32 @@ export function AdminPanel() {
           ? validMaterials.find((m) => optionLookupKey(m) === optionLookupKey(analysis.material))
           : undefined;
 
-        const aiChars = analysis.characteristics.map((item) => ({
-          attribute: item.label,
-          value: item.value,
+        const aiChars = (Array.isArray(analysis.characteristics) ? analysis.characteristics : []).map((item) => ({
+          attribute: String(item?.label ?? ""),
+          value: String(item?.value ?? ""),
         }));
 
-        let nextCharacteristics = prev.characteristics;
+        const prevChars = Array.isArray(prev.characteristics) ? prev.characteristics : [];
+        let nextCharacteristics = prevChars;
         if (aiChars.length > 0) {
           if (options.mode === "manual") {
             nextCharacteristics = aiChars;
           } else {
-            const hasFilled = prev.characteristics.some(
-              (row) => row.attribute.trim() !== "" || row.value.trim() !== "",
+            const hasFilled = prevChars.some(
+              (row) => (row?.attribute ?? "").trim() !== "" || (row?.value ?? "").trim() !== "",
             );
             if (!hasFilled) {
               nextCharacteristics = aiChars;
             } else {
               const usedKeys = new Set(
-                prev.characteristics.map((row) => optionLookupKey(row.attribute)).filter(Boolean),
+                prevChars.map((row) => optionLookupKey(row?.attribute ?? "")).filter(Boolean),
               );
               const remainingAi = aiChars.filter(
                 (item) => !usedKeys.has(optionLookupKey(item.attribute)),
               );
               let cursor = 0;
-              nextCharacteristics = prev.characteristics.map((row) => {
-                if (row.attribute.trim() !== "" || row.value.trim() !== "") return row;
+              nextCharacteristics = prevChars.map((row) => {
+                if ((row?.attribute ?? "").trim() !== "" || (row?.value ?? "").trim() !== "") return row;
                 const replacement = remainingAi[cursor++];
                 return replacement ?? row;
               });
@@ -563,12 +722,12 @@ export function AdminPanel() {
     }
   };
 
-  const nicheDisplayLabel = getNicheDisplayName();
+  const nicheDisplayLabel = getNicheDisplayName(safeNiche);
 
   const handleApplyNicheDefaults = async () => {
     setApplyingDefaults(true);
     try {
-      await applyNicheDefaults(STORE_CONFIG.niche);
+      await applyNicheDefaults(safeNiche);
       setCategory("");
       setMaterial("");
       toast.success(`Padrões de ${nicheDisplayLabel} aplicados!`);
@@ -589,8 +748,8 @@ export function AdminPanel() {
     setSizeInfo("");
     setInlineOptionType(null);
     setInlineOptionValue("");
-    const defaultCategory = effectiveCategoryNames[0] ?? nicheDefaults.categories[0] ?? "";
-    const defaultMaterial = effectiveMaterialNames[0] ?? nicheDefaults.materials[0] ?? "";
+    const defaultCategory = effectiveCategoryNames[0] ?? nicheDefaults.categories?.[0] ?? "";
+    const defaultMaterial = effectiveMaterialNames[0] ?? nicheDefaults.materials?.[0] ?? "";
     setEdit({
       id: crypto.randomUUID(),
       name: "",
@@ -605,6 +764,7 @@ export function AdminPanel() {
       rental_price: null,
       rental_period: "Por evento",
       image_url: "",
+      images: [],
       description: "",
       active: true,
       featured: false,
@@ -616,11 +776,11 @@ export function AdminPanel() {
 
   const filterCategories = mergeOptionValues(
     effectiveCategoryNames,
-    data.products.map((p) => p.category),
+    safeProducts.map((p) => p.category ?? ""),
   );
   const filterMaterials = mergeOptionValues(
     effectiveMaterialNames,
-    data.products.map((p) => p.material),
+    safeProducts.map((p) => p.material ?? ""),
   );
   const formCategories = ensureOptionPresent(
     mergeOptionValues(effectiveCategoryNames, edit?.category ? [edit.category] : []),
@@ -636,17 +796,17 @@ export function AdminPanel() {
       ...mergeOptionValues([
         ...effectiveMaterialNames,
         ...effectiveCategoryNames,
-        ...data.products.flatMap((p) => [p.material, p.category]),
+        ...safeProducts.flatMap((p) => [p.material ?? "", p.category ?? ""]),
       ]),
     ],
     banner?.filter || undefined,
   );
 
-  const list = data.products.filter(
+  const list = safeProducts.filter(
     (p) =>
-      `${p.name} ${p.sku}`.toLowerCase().includes(query.toLowerCase()) &&
-      (!category || optionLookupKey(p.category) === optionLookupKey(category)) &&
-      (!material || optionLookupKey(p.material) === optionLookupKey(material)) &&
+      `${p.name ?? ""} ${p.sku ?? ""}`.toLowerCase().includes(query.toLowerCase()) &&
+      (!category || optionLookupKey(p.category ?? "") === optionLookupKey(category)) &&
+      (!material || optionLookupKey(p.material ?? "") === optionLookupKey(material)) &&
       (!status ||
         (status === "active" ? p.active : status === "inactive" ? !p.active : !p.in_stock)) &&
       (!sale || p.is_on_sale),
@@ -714,7 +874,7 @@ export function AdminPanel() {
         <div className="flex justify-between items-center gap-4">
           <div>
             <p className="eyebrow text-primary mb-2">Seu espaço de cuidado</p>
-            <h1 className="text-4xl">Olá, {data.profile.name}.</h1>
+            <h1 className="text-4xl">Olá, {safeProfile.name}.</h1>
           </div>
           <span className="text-[10px] text-primary bg-secondary px-3 py-2 rounded shrink-0">
             {isRemote ? "Supabase conectado" : "Demonstração local"}
@@ -737,17 +897,17 @@ export function AdminPanel() {
             </Button>
           ))}
         </div>
-        {loading && isRemote && data.products.length === 0 && (
+        {loading && isRemote && safeProducts.length === 0 && (
           <p className="text-sm text-muted-foreground py-8">Carregando dados da loja...</p>
         )}
         {tab === "Produtos" && (
           <>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-5 mb-8">
               {[
-                ["Total", data.products.length],
-                ["Ativos", data.products.filter((p) => p.active).length],
-                ["Em promoção", data.products.filter((p) => p.is_on_sale).length],
-                ["Indisponíveis", data.products.filter((p) => !p.in_stock).length],
+                ["Total", safeProducts.length],
+                ["Ativos", safeProducts.filter((p) => p.active).length],
+                ["Em promoção", safeProducts.filter((p) => p.is_on_sale).length],
+                ["Indisponíveis", safeProducts.filter((p) => !p.in_stock).length],
               ].map(([title, value]) => (
                 <div key={title} className="border-b pb-5">
                   <p className="text-xs text-muted-foreground">{title}</p>
@@ -756,7 +916,7 @@ export function AdminPanel() {
               ))}
             </div>
             <BulkPromoPanel
-              products={data.products}
+              products={safeProducts}
               categories={filterCategories}
               onProductsUpdated={refresh}
               defaultExpanded={false}
@@ -779,7 +939,7 @@ export function AdminPanel() {
                   type="button"
                   variant="outline"
                   className="h-12 flex-1 sm:flex-initial gap-1.5"
-                  disabled={data.products.length === 0}
+                  disabled={safeProducts.length === 0}
                   onClick={() => setCatalogPdfOpen(true)}
                 >
                   <span>📄 Gerar Catálogo PDF</span>
@@ -890,13 +1050,17 @@ export function AdminPanel() {
                     key={p.id}
                   >
                     <div className="relative">
-                      <img
-                        src={p.image_url}
-                        alt={p.name}
-                        className={`w-full aspect-square object-cover rounded ${
-                          soldOut ? "opacity-75 grayscale-25" : ""
-                        }`}
-                      />
+                      {p.image_url ? (
+                        <img
+                          src={p.image_url}
+                          alt={p.name}
+                          className={`w-full aspect-square object-cover rounded ${
+                            soldOut ? "opacity-75 grayscale-25" : ""
+                          }`}
+                        />
+                      ) : (
+                        <div className="w-full aspect-square rounded bg-muted border" />
+                      )}
                       {soldOut && (
                         <span className="absolute bottom-1 left-1 right-1 text-center rounded bg-foreground/90 text-background px-1 py-0.5 text-[9px] font-bold uppercase tracking-wider">
                           ESGOTADO
@@ -960,7 +1124,7 @@ export function AdminPanel() {
                             <del className="text-muted-foreground block">{money(p.price)}</del>
                           )}
                           <strong>{money(priceOf(p))}</strong>
-                          {p.is_on_sale && (
+                          {p.is_on_sale && p.price > 0 && (
                             <p className="text-primary text-[10px] mt-1">
                               {((1 - p.sale_price / p.price) * 100).toFixed(0)}% OFF
                             </p>
@@ -1026,6 +1190,13 @@ export function AdminPanel() {
                           setAutoFillOnUpload(false);
                           setEdit({
                             ...structuredClone(p),
+                            images: Array.isArray(p.images) ? [...p.images] : p.image_url ? [p.image_url] : [],
+                            characteristics: Array.isArray(p.characteristics)
+                              ? p.characteristics.map((c) => ({
+                                  attribute: c?.attribute ?? "",
+                                  value: c?.value ?? "",
+                                }))
+                              : [],
                             sizes: showSizes && Array.isArray(p.sizes) ? [...p.sizes] : [],
                           });
                           setSizeInfo("");
@@ -1239,7 +1410,7 @@ export function AdminPanel() {
                   type="button"
                   variant="ghost"
                   className="text-xs text-muted-foreground hover:text-foreground"
-                  disabled={saving || (!promoDraft.promo_active && !data.promotion.promo_active)}
+                  disabled={saving || (!promoDraft.promo_active && !safePromotion.promo_active)}
                   onClick={async () => {
                     const hiddenDraft: StorePromotion = {
                       ...promoDraft,
@@ -1278,66 +1449,66 @@ export function AdminPanel() {
                     alt: defaultBannerAlt,
                     active: true,
                     filter: "",
-                    display_order: data.banners.length,
-                  });
-                }}
-              >
-                <Plus />
-                Novo banner
-              </Button>
-            </div>
-            {data.banners.map((b, i) => (
-              <div
-                key={b.id}
-                className="grid grid-cols-[80px_minmax(0,1fr)] md:grid-cols-[120px_minmax(0,1fr)_auto] gap-5 py-5 border-b items-center"
-              >
-                <img
-                  src={b.image_url}
-                  alt={b.alt || defaultBannerAlt}
-                  className="w-full h-20 object-cover"
-                />
-                <div>
-                  <p className="text-sm font-medium">Banner {i + 1}</p>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Ordem {i + 1} · {b.filter || "Sem filtro"}
-                  </p>
-                  <label className="flex gap-2 items-center mt-2">
-                    <input
-                      type="checkbox"
-                      checked={b.active}
-                      onChange={async (e) => {
-                        try {
-                          await saveBanner({
-                            ...b,
-                            mobile_image_url: null,
-                            active: e.target.checked,
-                            display_order: i,
-                          });
-                        } catch (err) {
-                          toast.error(
-                            err instanceof Error ? err.message : "Erro ao atualizar banner.",
-                          );
-                        }
-                      }}
-                    />
-                    Ativo
-                  </label>
-                </div>
-                <div className="flex gap-1 col-start-2 md:col-auto">
-                  {[
-                    [-1, ArrowUp],
-                    [1, ArrowDown],
-                  ].map(([delta, Icon], n) => {
-                    const I = Icon as typeof ArrowUp;
-                    return (
-                      <Button
-                        key={n}
-                        variant="ghost"
-                        size="icon"
-                        disabled={i + Number(delta) < 0 || i + Number(delta) >= data.banners.length}
-                        aria-label={n ? "Mover abaixo" : "Mover acima"}
-                        onClick={async () => {
-                          const arr = [...data.banners];
+                     display_order: safeBanners.length,
+                   });
+                 }}
+               >
+                 <Plus />
+                 Novo banner
+               </Button>
+             </div>
+             {safeBanners.map((b, i) => (
+               <div
+                 key={b.id}
+                 className="grid grid-cols-[80px_minmax(0,1fr)] md:grid-cols-[120px_minmax(0,1fr)_auto] gap-5 py-5 border-b items-center"
+               >
+                 <img
+                   src={b.image_url}
+                   alt={b.alt || defaultBannerAlt}
+                   className="w-full h-20 object-cover"
+                 />
+                 <div>
+                   <p className="text-sm font-medium">Banner {i + 1}</p>
+                   <p className="text-xs text-muted-foreground mt-2">
+                     Ordem {i + 1} · {b.filter || "Sem filtro"}
+                   </p>
+                   <label className="flex gap-2 items-center mt-2">
+                     <input
+                       type="checkbox"
+                       checked={b.active}
+                       onChange={async (e) => {
+                         try {
+                           await saveBanner({
+                             ...b,
+                             mobile_image_url: null,
+                             active: e.target.checked,
+                             display_order: i,
+                           });
+                         } catch (err) {
+                           toast.error(
+                             err instanceof Error ? err.message : "Erro ao atualizar banner.",
+                           );
+                         }
+                       }}
+                     />
+                     Ativo
+                   </label>
+                 </div>
+                 <div className="flex gap-1 col-start-2 md:col-auto">
+                   {[
+                     [-1, ArrowUp],
+                     [1, ArrowDown],
+                   ].map(([delta, Icon], n) => {
+                     const I = Icon as typeof ArrowUp;
+                     return (
+                       <Button
+                         key={n}
+                         variant="ghost"
+                         size="icon"
+                         disabled={i + Number(delta) < 0 || i + Number(delta) >= safeBanners.length}
+                         aria-label={n ? "Mover abaixo" : "Mover acima"}
+                         onClick={async () => {
+                           const arr = [...safeBanners];
                           const other = arr[i + Number(delta)];
                           if (!other) return;
                           arr[i] = other;
@@ -1405,17 +1576,17 @@ export function AdminPanel() {
                 Novo cupom
               </Button>
             </div>
-            {data.coupons.map((c) => (
+            {safeCoupons.map((c) => (
               <div key={c.id} className="border-b py-6 grid grid-cols-[minmax(0,1fr)_auto] gap-4">
                 <div>
-                  <p className="font-semibold text-primary">{c.code}</p>
+                  <p className="font-semibold text-primary">{c.code ?? ""}</p>
                   <p className="text-xs text-muted-foreground mt-2">
                     {c.type === "percent" ? `${c.value}% OFF` : `${money(c.value)} OFF`} · Pedido
                     mínimo {money(c.min_order_value)}
                   </p>
                   <p className="text-xs text-muted-foreground mt-2">
-                    {c.expires_at
-                      ? `Validade: ${c.expires_at.split("-").reverse().join("/")}`
+                    {(c.expires_at ?? "")
+                      ? `Validade: ${(c.expires_at ?? "").split("-").reverse().join("/")}`
                       : "Sem data de validade"}{" "}
                     · {c.allow_on_sale ? "Acumula com promoções" : "Não acumula com promoções"}
                   </p>
@@ -1503,7 +1674,7 @@ export function AdminPanel() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-muted-foreground">
                 <div>
                   <span className="block text-[11px]">Loja ativa</span>
-                  <strong className="text-foreground">{STORE_CONFIG.name}</strong>
+                  <strong className="text-foreground">{safeStoreName}</strong>
                 </div>
                 <div>
                   <span className="block text-[11px]">Slug (store_slug)</span>
@@ -1544,19 +1715,20 @@ export function AdminPanel() {
               </Button>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-4">
               {[
-                ["Ativos na vitrine", data.products.filter((p) => p.active).length],
-                ["Destaques", data.products.filter((p) => p.active && p.featured).length],
-                ["Em promoção", data.products.filter((p) => p.active && p.is_on_sale).length],
+                ["Visitas registradas", Number(data?.view_count ?? 0)],
+                ["Ativos na vitrine", safeProducts.filter((p) => p.active).length],
+                ["Destaques", safeProducts.filter((p) => p.active && p.featured).length],
+                ["Em promoção", safeProducts.filter((p) => p.active && p.is_on_sale).length],
                 [
                   "Aluguel",
-                  data.products.filter(
+                  safeProducts.filter(
                     (p) => p.listing_type === "rental" || p.listing_type === "both",
                   ).length,
                 ],
-                ["Banners ativos", data.banners.filter((b) => b.active).length],
-                ["Cupons ativos", data.coupons.filter((c) => c.active).length],
+                ["Banners ativos", safeBanners.filter((b) => b.active).length],
+                ["Cupons ativos", safeCoupons.filter((c) => c.active).length],
               ].map(([label, count]) => (
                 <div key={String(label)} className="rounded-xl border bg-muted/25 p-4">
                   <p className="text-[11px] text-muted-foreground">{label}</p>
@@ -1581,8 +1753,8 @@ export function AdminPanel() {
                   <div className="space-y-3">
                     {categoryBreakdown.map(([catName, stats]) => {
                       const pct =
-                        data.products.length > 0
-                          ? Math.round((stats.total / data.products.length) * 100)
+                        safeProducts.length > 0
+                          ? Math.round((stats.total / safeProducts.length) * 100)
                           : 0;
                       return (
                         <div key={catName} className="space-y-1">
@@ -1612,13 +1784,13 @@ export function AdminPanel() {
                     Copie links diretos das peças em destaque para Stories e WhatsApp.
                   </p>
                 </div>
-                {data.products.filter((p) => p.active).length === 0 ? (
+                {safeProducts.filter((p) => p.active).length === 0 ? (
                   <p className="text-xs text-muted-foreground py-6 text-center">
                     Ative produtos para visualizar links rápidos aqui.
                   </p>
                 ) : (
                   <div className="divide-y">
-                    {data.products
+                    {safeProducts
                       .filter((p) => p.active)
                       .slice(0, 6)
                       .map((p) => (
@@ -1694,7 +1866,7 @@ export function AdminPanel() {
           onOpenAutoFocus={(e) => e.preventDefault()}
         >
           <DialogTitle className="font-display text-3xl">
-            {data.products.some((p) => p.id === edit?.id) ? "Editar produto" : "Novo produto"}
+            {safeProducts.some((p) => p.id === edit?.id) ? "Editar produto" : "Novo produto"}
           </DialogTitle>
           <DialogDescription>Detalhes da peça</DialogDescription>
           {edit && (
@@ -1755,7 +1927,7 @@ export function AdminPanel() {
                 <label>
                   Ou URL da foto
                   <input
-                    value={edit.image_url.startsWith("data:") ? "" : edit.image_url}
+                    value={(edit.image_url ?? "").startsWith("data:") ? "" : (edit.image_url ?? "")}
                     onChange={(e) => {
                       lastProductFileRef.current = null;
                       setEdit({ ...edit, image_url: e.target.value });
@@ -1846,11 +2018,13 @@ export function AdminPanel() {
                         aria-label="Nova categoria"
                         className="text-base h-10"
                         placeholder={
-                          isModa
-                            ? "Ex.: Blazers, Jaquetas"
-                            : isCalcados
-                              ? "Ex.: Scarpins, Mules"
-                              : "Ex.: Tornozeleiras"
+                          isPerfumaria
+                            ? "Ex.: Perfumes Árabes, Decants"
+                            : isModa
+                              ? "Ex.: Blazers, Jaquetas"
+                              : isCalcados
+                                ? "Ex.: Scarpins, Mules"
+                                : "Ex.: Tornozeleiras"
                         }
                         value={inlineOptionValue}
                         onChange={(e) => setInlineOptionValue(e.target.value)}
@@ -1925,11 +2099,13 @@ export function AdminPanel() {
                         aria-label={`Novo ${materialLabelLower}`}
                         className="text-base h-10"
                         placeholder={
-                          isModa
-                            ? "Ex.: Alfaiataria, Linho, Crepe"
-                            : isCalcados
-                              ? "Ex.: Couro, Camurça, Napa"
-                              : "Ex.: Aço Inox, Ródio Branco"
+                          isPerfumaria
+                            ? "Ex.: Oriental • Amadeirado, Floral"
+                            : isModa
+                              ? "Ex.: Alfaiataria, Linho, Crepe"
+                              : isCalcados
+                                ? "Ex.: Couro, Camurça, Napa"
+                                : "Ex.: Aço Inox, Ródio Branco"
                         }
                         value={inlineOptionValue}
                         onChange={(e) => setInlineOptionValue(e.target.value)}
@@ -2346,7 +2522,7 @@ export function AdminPanel() {
                     !normalizedCode ||
                     coupon.value <= 0 ||
                     (coupon.type === "percent" && coupon.value > 100) ||
-                    data.coupons.some((c) => c.id !== coupon.id && c.code === normalizedCode)
+                    safeCoupons.some((c) => c.id !== coupon.id && normalizeCode(c.code) === normalizedCode)
                   ) {
                     toast.error("Confira o código e o valor do cupom.");
                     return;
@@ -2412,7 +2588,7 @@ export function AdminPanel() {
                 <label>
                   Ou URL da imagem
                   <input
-                    value={banner.image_url.startsWith("data:") ? "" : banner.image_url}
+                    value={(banner.image_url ?? "").startsWith("data:") ? "" : (banner.image_url ?? "")}
                     onChange={(e) => setBanner({ ...banner, image_url: e.target.value })}
                     placeholder="https://..."
                   />
@@ -2571,7 +2747,7 @@ export function AdminPanel() {
                 </Button>
               </div>
               <div className="divide-y border rounded-md">
-                {categoryOptions.map((item) => (
+                {safeCategoryOptions.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
@@ -2590,7 +2766,7 @@ export function AdminPanel() {
                     </Button>
                   </div>
                 ))}
-                {categoryOptions.length === 0 && (
+                {safeCategoryOptions.length === 0 && (
                   <p className="px-3 py-4 text-xs text-muted-foreground text-center">
                     Nenhuma categoria cadastrada.
                   </p>
@@ -2626,7 +2802,7 @@ export function AdminPanel() {
                 </Button>
               </div>
               <div className="divide-y border rounded-md">
-                {materialOptions.map((item) => (
+                {safeMaterialOptions.map((item) => (
                   <div
                     key={item.id}
                     className="flex items-center justify-between gap-3 px-3 py-2 text-sm"
@@ -2645,7 +2821,7 @@ export function AdminPanel() {
                     </Button>
                   </div>
                 ))}
-                {materialOptions.length === 0 && (
+                {safeMaterialOptions.length === 0 && (
                   <p className="px-3 py-4 text-xs text-muted-foreground text-center">
                     Nenhum {materialLabelLower} cadastrado.
                   </p>
@@ -2857,20 +3033,20 @@ export function AdminPanel() {
       <StoryCardModal
         open={!!storyProduct}
         product={storyProduct}
-        storeName={STORE_CONFIG.name}
+        storeName={safeStoreName}
         storeUrl={
-          typeof window !== "undefined" ? window.location.host : `${STORE_CONFIG.slug}.vercel.app`
+          typeof window !== "undefined" ? window.location.host : `${safeStoreSlug}.vercel.app`
         }
         logoUrl="/logo.png"
         onClose={() => setStoryProduct(null)}
       />
       <CatalogPdfModal
         open={catalogPdfOpen}
-        products={data.products}
+        products={safeProducts}
         categories={filterCategories}
-        storeName={STORE_CONFIG.name}
+        storeName={safeStoreName}
         storeUrl={
-          typeof window !== "undefined" ? window.location.host : `${STORE_CONFIG.slug}.vercel.app`
+          typeof window !== "undefined" ? window.location.host : `${safeStoreSlug}.vercel.app`
         }
         logoUrl="/logo.png"
         onClose={() => setCatalogPdfOpen(false)}
