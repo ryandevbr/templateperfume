@@ -82,7 +82,7 @@ export function Brand() {
         src="/logo.png"
         alt={STORE_CONFIG.name}
         onError={() => setLogoFailed(true)}
-        className="h-11 sm:h-12 md:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain"
+        className="h-11 sm:h-12 md:h-14 w-auto max-w-50 sm:max-w-60 object-contain"
       />
     );
   }
