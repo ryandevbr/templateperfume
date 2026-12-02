@@ -8,10 +8,18 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { Toaster } from "sonner";
 
 import appCss from "../styles.css?url";
+import { STORE_CONFIG } from "@/config/store.config";
+import { AuthProvider } from "@/lib/auth-context";
+import { applyStoreTheme, buildRootThemeCss } from "@/lib/store-theme";
 import { StorefrontProvider } from "@/components/store/storefront";
+
+if (typeof document !== "undefined") {
+  applyStoreTheme(STORE_CONFIG.theme, STORE_CONFIG.name);
+}
 
 function NotFoundComponent() {
   return (
@@ -75,16 +83,20 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Maison Âmbar | Perfumaria Selecionada" },
+      { title: `${STORE_CONFIG.name} | Perfumaria Selecionada` },
       {
         name: "description",
         content:
-          "Perfumes importados, árabes e decants. Encontre sua assinatura olfativa na Maison Âmbar.",
+          STORE_CONFIG.hero?.subtitle ||
+          `Perfumes importados, árabes e decants. Encontre sua assinatura olfativa na ${STORE_CONFIG.name}.`,
       },
-      { property: "og:title", content: "Maison Âmbar | Perfumaria Selecionada" },
+      { name: "author", content: STORE_CONFIG.name },
+      { property: "og:title", content: `${STORE_CONFIG.name} | Perfumaria Selecionada` },
       {
         property: "og:description",
-        content: "Uma curadoria de fragrâncias para os seus melhores momentos.",
+        content:
+          STORE_CONFIG.hero?.subtitle ||
+          "Uma curadoria de fragrâncias para os seus melhores momentos.",
       },
       { property: "og:type", content: "website" },
       { property: "og:locale", content: "pt_BR" },
@@ -117,6 +129,10 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="pt-BR">
       <head>
         <HeadContent />
+        <style
+          id="store-theme-vars"
+          dangerouslySetInnerHTML={{ __html: buildRootThemeCss(STORE_CONFIG.theme) }}
+        />
       </head>
       <body>
         {children}
@@ -129,11 +145,18 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
+  useEffect(() => {
+    applyStoreTheme(STORE_CONFIG.theme, STORE_CONFIG.name);
+  }, []);
+
   return (
     <QueryClientProvider client={queryClient}>
-      <StorefrontProvider>
-        <Outlet />
-      </StorefrontProvider>
+      <AuthProvider>
+        <StorefrontProvider>
+          <Outlet />
+        </StorefrontProvider>
+        <Toaster position="top-center" richColors />
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

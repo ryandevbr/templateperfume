@@ -10,13 +10,21 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as FamiliasOlfativasRouteImport } from './routes/familias-olfativas'
 import { Route as FragranciasRouteImport } from './routes/fragrancias'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as SobreRouteImport } from './routes/sobre'
+import { Route as ApiAnalyzeProductRouteImport } from './routes/api/analyze-product'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FamiliasOlfativasRoute = FamiliasOlfativasRouteImport.update({
@@ -29,44 +37,88 @@ const FragranciasRoute = FragranciasRouteImport.update({
   path: '/fragrancias',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SobreRoute = SobreRouteImport.update({
   id: '/sobre',
   path: '/sobre',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAnalyzeProductRoute = ApiAnalyzeProductRouteImport.update({
+  id: '/api/analyze-product',
+  path: '/api/analyze-product',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/familias-olfativas': typeof FamiliasOlfativasRoute
   '/fragrancias': typeof FragranciasRoute
+  '/login': typeof LoginRoute
   '/sobre': typeof SobreRoute
+  '/api/analyze-product': typeof ApiAnalyzeProductRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/familias-olfativas': typeof FamiliasOlfativasRoute
   '/fragrancias': typeof FragranciasRoute
+  '/login': typeof LoginRoute
   '/sobre': typeof SobreRoute
+  '/api/analyze-product': typeof ApiAnalyzeProductRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/familias-olfativas': typeof FamiliasOlfativasRoute
   '/fragrancias': typeof FragranciasRoute
+  '/login': typeof LoginRoute
   '/sobre': typeof SobreRoute
+  '/api/analyze-product': typeof ApiAnalyzeProductRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/familias-olfativas' | '/fragrancias' | '/sobre'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/familias-olfativas'
+    | '/fragrancias'
+    | '/login'
+    | '/sobre'
+    | '/api/analyze-product'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/familias-olfativas' | '/fragrancias' | '/sobre'
-  id: '__root__' | '/' | '/familias-olfativas' | '/fragrancias' | '/sobre'
+  to:
+    | '/'
+    | '/admin'
+    | '/familias-olfativas'
+    | '/fragrancias'
+    | '/login'
+    | '/sobre'
+    | '/api/analyze-product'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/familias-olfativas'
+    | '/fragrancias'
+    | '/login'
+    | '/sobre'
+    | '/api/analyze-product'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
   FamiliasOlfativasRoute: typeof FamiliasOlfativasRoute
   FragranciasRoute: typeof FragranciasRoute
+  LoginRoute: typeof LoginRoute
   SobreRoute: typeof SobreRoute
+  ApiAnalyzeProductRoute: typeof ApiAnalyzeProductRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -76,6 +128,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/familias-olfativas': {
@@ -92,6 +151,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof FragranciasRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/sobre': {
       id: '/sobre'
       path: '/sobre'
@@ -99,14 +165,24 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SobreRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/analyze-product': {
+      id: '/api/analyze-product'
+      path: '/api/analyze-product'
+      fullPath: '/api/analyze-product'
+      preLoaderRoute: typeof ApiAnalyzeProductRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
   FamiliasOlfativasRoute: FamiliasOlfativasRoute,
   FragranciasRoute: FragranciasRoute,
+  LoginRoute: LoginRoute,
   SobreRoute: SobreRoute,
+  ApiAnalyzeProductRoute: ApiAnalyzeProductRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

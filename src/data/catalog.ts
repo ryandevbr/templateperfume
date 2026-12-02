@@ -10,12 +10,13 @@ import asad from '@/assets/asad.webp';
 import vanilla from '@/assets/vanilla-oud.webp';
 
 export interface ProductSize { label: string; ml: string; price: number; sale_price: number | null; }
-export interface Product {
+export interface CatalogPerfume {
  id: string; name: string; sku: string; brand: string; category: string; material: string;
  price: number; sale_price: number | null; is_on_sale: boolean; sale_label: string;
  image_url: string; description: string; characteristics: string[]; sizes: ProductSize[];
  active: boolean; featured: boolean; in_stock: boolean; origin: string; notes: string;
 }
+export type Product = CatalogPerfume;
 const sizes = (full: number, five: number, ten: number, volume='100ml', sale: number | null=null): ProductSize[] => [
  { label:'5ml (Decant)', ml:'5ml', price:five, sale_price:null },
  { label:'10ml (Decant)', ml:'10ml', price:ten, sale_price:null },
