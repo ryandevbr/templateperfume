@@ -22,7 +22,6 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import {
   STORE_CONFIG,
   getDefaultAnnouncement,
-  getNicheDisplayName,
   getPhysicalStore,
   getPhysicalStoreMapsUrl,
   getStoreCoupons,
@@ -74,7 +73,7 @@ export function useStore() {
   return value;
 }
 
-export function Brand({ invertForDarkFooter = false }: { invertForDarkFooter?: boolean }) {
+export function Brand() {
   const [logoFailed, setLogoFailed] = useState(false);
 
   if (!logoFailed) {
@@ -83,24 +82,14 @@ export function Brand({ invertForDarkFooter = false }: { invertForDarkFooter?: b
         src="/logo.png"
         alt={STORE_CONFIG.name}
         onError={() => setLogoFailed(true)}
-        className={`h-11 sm:h-12 md:h-14 w-auto max-w-50 sm:max-w-60 object-contain ${
-          invertForDarkFooter ? "" : ""
-        }`}
+        className="h-11 sm:h-12 md:h-14 w-auto max-w-[200px] sm:max-w-[240px] object-contain"
       />
     );
   }
 
-  const initial = STORE_CONFIG.name.trim().charAt(0).toUpperCase() || "M";
   return (
     <span className="wordmark">
-      <span className="brand-emblem">
-        {initial}
-        <span className="sr-only">{STORE_CONFIG.name}</span>
-      </span>
-      <span>
-        <span className="brand-name">{STORE_CONFIG.name}</span>
-        <span className="brand-subtitle">{getNicheDisplayName()}</span>
-      </span>
+      <span className="brand-name">{STORE_CONFIG.name}</span>
     </span>
   );
 }
@@ -407,8 +396,13 @@ export function StorefrontProvider({ children }: { children: ReactNode }) {
         <div className="container-store">
           <div className="footer-grid">
             <div>
-              <Link to="/" search={{}} aria-label={`${STORE_CONFIG.name} — Início`}>
-                <Brand invertForDarkFooter />
+              <Link
+                to="/"
+                search={{}}
+                aria-label={`${STORE_CONFIG.name} — Início`}
+                className="inline-flex items-center"
+              >
+                <Brand />
               </Link>
               <p className="footer-description">
                 {STORE_CONFIG.hero?.subtitle ||
